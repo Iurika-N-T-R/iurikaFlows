@@ -6,6 +6,7 @@ import android.app.job.JobScheduler
 import android.app.job.JobService
 import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
 import kotlin.concurrent.thread
 
 // Periodic background check: installs every update it finds, if auto-update is on for that app
@@ -13,13 +14,29 @@ class UpdateJob : JobService() {
     override fun onStartJob(params: JobParameters): Boolean {
         thread {
             runCatching {
+                val apps = Store.fetch(this)
+                val auto = apps.filter { it.hasUpdate && Store.autoUpdates(this, it) }
+                announce(apps - auto.toSet())
                 // The store itself last: updating it kills this process
-                Store.fetch(this).filter { it.hasUpdate && Store.autoUpdates(this, it) }.sortedBy { it.isSelf }
-                    .forEach { Store.install(this, it) }
+                auto.sortedBy { it.isSelf }.forEach { Store.install(this, it) }
             }
             jobFinished(params, false)
         }
         return true
+    }
+
+    // Apps not auto-updated (auto-update off, or not installed): one notification per new release tag, once.
+    // First sighting of a repo only records its tag, so the first run doesn't notify every app at once.
+    private fun announce(apps: List<App>) {
+        val seen = getSharedPreferences("seen", MODE_PRIVATE)
+        for (app in apps) {
+            val last = seen.getString(app.repo, null)
+            seen.edit().putString(app.repo, app.tag).apply()
+            if (last == null || !isNewer(app.tag, last) || (app.installed != null && !app.hasUpdate)) continue
+            val what = if (app.installed != null) "Mise à jour ${app.installed} → ${app.tag}" else "Nouvelle version ${app.tag} (pas installée)"
+            Store.notify(this, app.repo.hashCode(), "${app.repo} : ${app.tag} disponible", what,
+                Intent(this, DetailActivity::class.java).putExtra("repo", app.repo))
+        }
     }
 
     override fun onStopJob(params: JobParameters) = true

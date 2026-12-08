@@ -20,6 +20,8 @@ class DetailActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // opened from a notification with the app not running: the list is only on disk
+        if (Store.apps.isEmpty()) Store.apps = Store.load(this)
         app = Store.apps.firstOrNull { it.repo == intent.getStringExtra("repo") } ?: return finish()
         @Suppress("DEPRECATION") window.statusBarColor = BG
         @Suppress("DEPRECATION") window.navigationBarColor = BG
